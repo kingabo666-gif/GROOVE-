@@ -1,5 +1,5 @@
 
-name: Build Groove APK
+name: Groove.md
 
 on:
   push:
