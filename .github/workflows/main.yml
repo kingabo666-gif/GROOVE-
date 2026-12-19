@@ -30,4 +30,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Groove-APK
-          path: path: app/build/outputs/apk/debug/*.ap
+          path: app/build/outputs/apk/debug/*.apk
