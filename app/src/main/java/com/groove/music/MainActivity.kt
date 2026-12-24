@@ -9,66 +9,93 @@ import android.os.Looper
 import android.content.pm.PackageManager
 import android.content.ContentUris
 import android.provider.MediaStore
-import android.net.Uri
 import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.media.audiofx.Equalizer
-import android.media.audiofx.Visualizer
-import android.view.Gravity
+import android.graphics.Paint
+import android.graphics.Canvas
 import android.view.View
+import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.*
+import android.media.audiofx.Visualizer
+import android.media.audiofx.Equalizer
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
-import kotlin.math.abs
 
 class MainActivity : Activity() {
 
+    data class Song(
+        val id: Long,
+        val title: String,
+        val artist: String,
+        val albumId: Long
+    )
+
     private lateinit var player: ExoPlayer
+    private val songs = mutableListOf<Song>()
+    private val handler = Handler(Looper.getMainLooper())
+
     private lateinit var root: LinearLayout
     private lateinit var songList: LinearLayout
-    private lateinit var artwork: ImageView
-    private lateinit var songTitle: TextView
-    private lateinit var artistTitle: TextView
-    private lateinit var playButton: Button
-    private lateinit var progress: SeekBar
+    private lateinit var cover: ImageView
+    private lateinit var titleText: TextView
+    private lateinit var artistText: TextView
     private lateinit var timeText: TextView
-    private lateinit var visualizerLayout: LinearLayout
+    private lateinit var seek: SeekBar
+    private lateinit var playButton: Button
+    private lateinit var visualView: MusicVisual
 
-    private val handler = Handler(Looper.getMainLooper())
-    private val songs = mutableListOf<MediaItem>()
-    private val covers = mutableListOf<Uri?>()
-
-    private var equalizer: Equalizer? = null
     private var visualizer: Visualizer? = null
-    private var dragging = false
+    private var equalizer: Equalizer? = null
+    private var visualSession = -1
+    private var currentSong = 0
+    private var seeking = false
+    private var visualStyle = 0
 
-    private val black = Color.BLACK
-    private val dark = Color.rgb(22, 22, 22)
-    private val red = Color.rgb(230, 20, 40)
-    private val white = Color.WHITE
-    private val gray = Color.LTGRAY
+    private val backgrounds = intArrayOf(
+        Color.BLACK,
+        Color.rgb(5, 10, 28),
+        Color.rgb(24, 5, 35),
+        Color.BLACK,
+        Color.WHITE
+    )
+
+    private val accents = intArrayOf(
+        Color.rgb(225, 0, 35),
+        Color.rgb(30, 100, 255),
+        Color.rgb(225, 0, 255),
+        Color.rgb(212, 170, 45),
+        Color.rgb(0, 150, 210)
+    )
+
+    private var skin = 0
+    private val bg get() = backgrounds[skin]
+    private val accent get() = accents[skin]
+    private val fg get() =
+        if (skin == 4) Color.BLACK else Color.WHITE
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        skin = getPreferences(MODE_PRIVATE)
+            .getInt("skin", 0).coerceIn(0, 4)
+
+        player = ExoPlayer.Builder(this).build()
+        player.repeatMode = Player.REPEAT_MODE_ALL
+
+        buildInterface()
+        requestMusicPermission()
+        startProgress()
+    }
 
     private fun dp(value: Int): Int {
         return (value * resources.displayMetrics.density).toInt()
     }
 
-    private fun background(
-        color: Int,
-        radius: Int = 14
-    ): GradientDrawable {
-        return GradientDrawable().apply {
-            setColor(color)
-            cornerRadius = dp(radius).toFloat()
-        }
-    }
-
-    private fun label(
+    private fun text(
         value: String,
         size: Float,
-        color: Int = white
+        color: Int = fg
     ): TextView {
         return TextView(this).apply {
             text = value
@@ -78,319 +105,220 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun button(value: String): Button {
+    private fun button(
+        value: String,
+        action: () -> Unit
+    ): Button {
         return Button(this).apply {
             text = value
             textSize = 12f
-            setTextColor(white)
-            background = background(red)
+            isAllCaps = false
+            backgroundTintList =
+                android.content.res.ColorStateList.valueOf(accent)
+            setTextColor(Color.WHITE)
+            setOnClickListener { action() }
         }
     }
 
-    private fun vertical(): LinearLayout {
-        return LinearLayout(this).apply {
+    private fun buildInterface() {
+
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(bg)
+            setPadding(dp(16), dp(12), dp(16), 0)
         }
-    }
-
-    private fun addSpace(height: Int) {
-        root.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                1, dp(height)
-            )
-        })
-    }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        player = ExoPlayer.Builder(this).build()
 
         val scroll = ScrollView(this)
-        root = vertical().apply {
-            setPadding(dp(18), dp(24), dp(18), dp(24))
-            setBackgroundColor(black)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
 
-        scroll.addView(root)
-        setContentView(scroll)
+        scroll.addView(content)
+        root.addView(scroll)
+        setContentView(root)
 
-        val logo = label("GROOVE", 40f, red).apply {
-            setTypeface(null, Typeface.BOLD)
-        }
+        content.addView(text("GROOVE", 42f, accent))
+        content.addView(text("YOUR MUSIC. YOUR VIBE.", 13f))
 
-        root.addView(logo)
-        root.addView(
-            label("YOUR MUSIC. YOUR VIBE.", 13f, gray)
-        )
-
-        addSpace(20)
-
-        artwork = ImageView(this).apply {
-            setBackgroundColor(dark)
-            setImageResource(
-                android.R.drawable.ic_media_play
-            )
+        cover = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
+            setImageResource(android.R.drawable.ic_media_play)
         }
 
-        root.addView(
-            artwork,
-            LinearLayout.LayoutParams(dp(230), dp(230))
+        val coverSize = minOf(
+            resources.displayMetrics.widthPixels - dp(90),
+            dp(330)
         )
 
-        addSpace(12)
-
-        songTitle = label("Select a song", 23f).apply {
-            setTypeface(null, Typeface.BOLD)
-        }
-
-        artistTitle = label("Groove Music Player", 15f, gray)
-
-        root.addView(songTitle)
-        root.addView(artistTitle)
-
-        addSpace(10)
-
-        visualizerLayout = LinearLayout(this).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        }
-
-        for (i in 0 until 24) {
-            val bar = View(this).apply {
-                background = background(red, 3)
-            }
-
-            val params = LinearLayout.LayoutParams(
-                dp(5), dp(5)
-            ).apply {
-                setMargins(dp(2), 0, dp(2), 0)
-            }
-
-            visualizerLayout.addView(bar, params)
-        }
-
-        root.addView(
-            visualizerLayout,
+        content.addView(
+            cover,
             LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(65)
-            )
-        )
-
-        progress = SeekBar(this).apply {
-            max = 1000
-        }
-
-        root.addView(progress)
-
-        timeText = label("0:00 / 0:00", 13f, gray)
-        root.addView(timeText)
-
-        progress.setOnSeekBarChangeListener(
-            object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(
-                    seekBar: SeekBar?,
-                    value: Int,
-                    fromUser: Boolean
-                ) {
-                    if (fromUser && player.duration > 0) {
-                        val position =
-                            player.duration * value / 1000
-
-                        timeText.text =
-                            "${formatTime(position)} / " +
-                            formatTime(player.duration)
-                    }
-                }
-
-                override fun onStartTrackingTouch(
-                    seekBar: SeekBar?
-                ) {
-                    dragging = true
-                }
-
-                override fun onStopTrackingTouch(
-                    seekBar: SeekBar?
-                ) {
-                    val position =
-                        player.duration * progress.progress / 1000
-
-                    player.seekTo(position)
-                    dragging = false
-                }
+                coverSize,
+                coverSize
+            ).apply {
+                gravity = Gravity.CENTER
+                topMargin = dp(20)
+                bottomMargin = dp(12)
             }
         )
 
-        val controls = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-        }
+        titleText = text("Your Music", 25f)
+        artistText = text("Groove", 15f)
 
-        val previous = button("PREV")
-        playButton = button("PLAY")
-        val next = button("NEXT")
+        content.addView(titleText)
+        content.addView(artistText)
 
-        controls.addView(previous)
-        controls.addView(playButton)
-        controls.addView(next)
-        root.addView(controls)
+        visualView = MusicVisual()
 
-        previous.setOnClickListener {
-            player.seekToPreviousMediaItem()
-        }
+        content.addView(
+            visualView,
+            LinearLayout.LayoutParams(-1, dp(85))
+        )
 
-        playButton.setOnClickListener {
+        seek = SeekBar(this)
+        content.addView(seek)
+
+        timeText = text("0:00 / 0:00", 13f)
+        content.addView(timeText)
+
+        seek.setOnSeekBarChangeListener(
+            object : SeekBar.OnSeekBarChangeListener {
+
+                override fun onStartTrackingTouch(s: SeekBar?) {
+                    seeking = true
+                }
+
+                override fun onStopTrackingTouch(s: SeekBar?) {
+                    seeking = false
+                    player.seekTo((s?.progress ?: 0).toLong())
+                }
+
+                override fun onProgressChanged(
+                    s: SeekBar?,
+                    progress: Int,
+                    fromUser: Boolean
+                ) {}
+            }
+        )
+
+        val controls = LinearLayout(this)
+
+        controls.addView(button("⏮") {
+            if (songs.isNotEmpty()) {
+                currentSong =
+                    (currentSong - 1 + songs.size) % songs.size
+                playSong(currentSong)
+            }
+        }, LinearLayout.LayoutParams(0, dp(58), 1f))
+
+        playButton = button("▶ PLAY") {
             if (player.isPlaying) {
                 player.pause()
-            } else {
-                player.play()
-            }
-        }
-
-        next.setOnClickListener {
-            player.seekToNextMediaItem()
-        }
-
-        addSpace(15)
-
-        val menu = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-        }
-
-        val musicButton = button("MY MUSIC")
-        val onlineButton = button("ONLINE")
-        val equalizerButton = button("EQ")
-
-        menu.addView(musicButton)
-        menu.addView(onlineButton)
-        menu.addView(equalizerButton)
-
-        root.addView(menu)
-
-        musicButton.setOnClickListener {
-            requestMusicAccess()
-        }
-
-        onlineButton.setOnClickListener {
-            loadOnlineMusic()
-        }
-
-        equalizerButton.setOnClickListener {
-            showEqualizer()
-        }
-
-        addSpace(20)
-
-        root.addView(
-            label("MY SONGS", 22f, red).apply {
-                setTypeface(null, Typeface.BOLD)
-            }
-        )
-
-        songList = vertical()
-        root.addView(songList)
-
-        player.addListener(object : Player.Listener {
-
-            override fun onIsPlayingChanged(
-                isPlaying: Boolean
-            ) {
-                playButton.text =
-                    if (isPlaying) "PAUSE" else "PLAY"
-
-                if (isPlaying) {
-                    startVisualizer()
+                playButton.text = "▶ PLAY"
+            } else if (songs.isNotEmpty()) {
+                if (player.mediaItemCount == 0) {
+                    playSong(currentSong)
                 } else {
-                    stopVisualizer()
+                    player.play()
+                    playButton.text = "❚❚ PAUSE"
                 }
             }
+        }
 
-            override fun onMediaItemTransition(
-                mediaItem: MediaItem?,
-                reason: Int
-            ) {
-                val index = player.currentMediaItemIndex
-
-                songTitle.text =
-                    mediaItem?.mediaMetadata?.title
-                        ?: "Select a song"
-
-                artistTitle.text =
-                    mediaItem?.mediaMetadata?.artist
-                        ?: "Unknown artist"
-
-                val cover =
-                    if (index in covers.indices) {
-                        covers[index]
-                    } else {
-                        null
-                    }
-
-                artwork.setImageURI(cover)
-
-                if (artwork.drawable == null) {
-                    artwork.setImageResource(
-                        android.R.drawable.ic_media_play
-                    )
-                }
-
-                if (player.isPlaying) {
-                    startVisualizer()
-                }
-            }
-        })
-
-        updateProgress()
-        requestMusicAccess()
-    }
-
-    private fun formatTime(ms: Long): String {
-        val seconds = ms.coerceAtLeast(0) / 1000
-        return "%d:%02d".format(
-            seconds / 60,
-            seconds % 60
+        controls.addView(
+            playButton,
+            LinearLayout.LayoutParams(0, dp(58), 1f)
         )
-    }
 
-    private fun updateProgress() {
-        handler.postDelayed(object : Runnable {
-            override fun run() {
-                val duration =
-                    player.duration.coerceAtLeast(0)
-
-                val position =
-                    player.currentPosition.coerceAtLeast(0)
-
-                if (!dragging && duration > 0) {
-                    progress.progress =
-                        (position * 1000 / duration).toInt()
-
-                    timeText.text =
-                        "${formatTime(position)} / " +
-                        formatTime(duration)
-                }
-
-                handler.postDelayed(this, 500)
+        controls.addView(button("⏭") {
+            if (songs.isNotEmpty()) {
+                currentSong = (currentSong + 1) % songs.size
+                playSong(currentSong)
             }
-        }, 500)
+        }, LinearLayout.LayoutParams(0, dp(58), 1f))
+
+        content.addView(controls)
+
+        val menu = LinearLayout(this)
+
+        menu.addView(button("SKINS") {
+            showSkins()
+        }, LinearLayout.LayoutParams(0, dp(52), 1f))
+
+        menu.addView(button("VISUAL") {
+            visualStyle = (visualStyle + 1) % 3
+            visualView.invalidate()
+        }, LinearLayout.LayoutParams(0, dp(52), 1f))
+
+        menu.addView(button("EQ") {
+            showEqualizer()
+        }, LinearLayout.LayoutParams(0, dp(52), 1f))
+
+        content.addView(menu)
+
+        val options = LinearLayout(this)
+
+        options.addView(button("PLAY ALL") {
+            if (songs.isNotEmpty()) playSong(0)
+        }, LinearLayout.LayoutParams(0, dp(50), 1f))
+
+        options.addView(button("SHUFFLE") {
+            player.shuffleModeEnabled =
+                !player.shuffleModeEnabled
+
+            Toast.makeText(
+                this,
+                if (player.shuffleModeEnabled)
+                    "Shuffle ON" else "Shuffle OFF",
+                Toast.LENGTH_SHORT
+            ).show()
+        }, LinearLayout.LayoutParams(0, dp(50), 1f))
+
+        options.addView(button("REPEAT") {
+            player.repeatMode =
+                if (player.repeatMode == Player.REPEAT_MODE_ONE)
+                    Player.REPEAT_MODE_ALL
+                else Player.REPEAT_MODE_ONE
+
+            Toast.makeText(
+                this,
+                if (player.repeatMode == Player.REPEAT_MODE_ONE)
+                    "Repeat one" else "Repeat all",
+                Toast.LENGTH_SHORT
+            ).show()
+        }, LinearLayout.LayoutParams(0, dp(50), 1f))
+
+        content.addView(options)
+
+        content.addView(text("MY SONGS", 26f, accent))
+
+        songList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        content.addView(songList)
+
+        if (songs.isNotEmpty()) {
+            displaySongs()
+            updateSongInfo()
+        }
     }
 
-    private fun requestMusicAccess() {
+    private fun requestMusicPermission() {
+
         val permission =
-            if (Build.VERSION.SDK_INT >= 33) {
+            if (Build.VERSION.SDK_INT >= 33)
                 Manifest.permission.READ_MEDIA_AUDIO
-            } else {
+            else
                 Manifest.permission.READ_EXTERNAL_STORAGE
-            }
 
-        if (checkSelfPermission(permission) ==
-            PackageManager.PERMISSION_GRANTED) {
-            loadDeviceMusic()
+        if (Build.VERSION.SDK_INT < 23 ||
+            checkSelfPermission(permission) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            loadSongs()
         } else {
-            requestPermissions(
-                arrayOf(permission), 101
-            )
+            requestPermissions(arrayOf(permission), 100)
         }
     }
 
@@ -400,35 +328,33 @@ class MainActivity : Activity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(
-            requestCode, permissions, grantResults
+            requestCode,
+            permissions,
+            grantResults
         )
 
-        if (requestCode == 101) {
-            if (grantResults.isNotEmpty() &&
-                grantResults[0] ==
-                PackageManager.PERMISSION_GRANTED) {
-                loadDeviceMusic()
-            } else {
-                songTitle.text = "Allow music access"
-            }
+        if (requestCode == 100 &&
+            grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        ) {
+            loadSongs()
         }
 
-        if (requestCode == 102 &&
+        if (requestCode == 101 &&
             grantResults.isNotEmpty() &&
-            grantResults[0] ==
-            PackageManager.PERMISSION_GRANTED) {
-            startVisualizer()
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        ) {
+            attachVisualizer()
         }
     }
 
-    private fun loadDeviceMusic() {
+    private fun loadSongs() {
+
         songs.clear()
-        covers.clear()
 
-        val uri =
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        val uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
 
-        val columns = arrayOf(
+        val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
             MediaStore.Audio.Media.ARTIST,
@@ -438,361 +364,444 @@ class MainActivity : Activity() {
         try {
             contentResolver.query(
                 uri,
-                columns,
-                "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+                projection,
                 null,
-                "${MediaStore.Audio.Media.TITLE} ASC"
+                null,
+                MediaStore.Audio.Media.TITLE + " ASC"
             )?.use { cursor ->
 
                 val idColumn = cursor.getColumnIndexOrThrow(
                     MediaStore.Audio.Media._ID
                 )
 
-                val titleColumn =
-                    cursor.getColumnIndexOrThrow(
-                        MediaStore.Audio.Media.TITLE
-                    )
+                val titleColumn = cursor.getColumnIndexOrThrow(
+                    MediaStore.Audio.Media.TITLE
+                )
 
-                val artistColumn =
-                    cursor.getColumnIndexOrThrow(
-                        MediaStore.Audio.Media.ARTIST
-                    )
+                val artistColumn = cursor.getColumnIndexOrThrow(
+                    MediaStore.Audio.Media.ARTIST
+                )
 
-                val albumColumn =
-                    cursor.getColumnIndexOrThrow(
-                        MediaStore.Audio.Media.ALBUM_ID
-                    )
+                val albumColumn = cursor.getColumnIndexOrThrow(
+                    MediaStore.Audio.Media.ALBUM_ID
+                )
 
                 while (cursor.moveToNext()) {
-                    val id = cursor.getLong(idColumn)
-
-                    val title =
-                        cursor.getString(titleColumn)
-                            ?: "Unknown song"
-
-                    val artist =
-                        cursor.getString(artistColumn)
-                            ?: "Unknown artist"
-
-                    val albumId =
-                        cursor.getLong(albumColumn)
-
-                    val songUri =
-                        ContentUris.withAppendedId(uri, id)
-
-                    val albumUri =
-                        ContentUris.withAppendedId(
-                            Uri.parse(
-                                "content://media/external/audio/albumart"
-                            ),
-                            albumId
-                        )
-
-                    covers.add(albumUri)
-
                     songs.add(
-                        MediaItem.Builder()
-                            .setUri(songUri)
-                            .setMediaMetadata(
-                                MediaMetadata.Builder()
-                                    .setTitle(title)
-                                    .setArtist(artist)
-                                    .setArtworkUri(albumUri)
-                                    .build()
-                            )
-                            .build()
+                        Song(
+                            cursor.getLong(idColumn),
+                            cursor.getString(titleColumn) ?: "Unknown song",
+                            cursor.getString(artistColumn) ?: "Unknown artist",
+                            cursor.getLong(albumColumn)
+                        )
                     )
                 }
             }
-        } catch (e: Exception) {
-            songTitle.text = "Cannot load music"
-        }
-
-        showSongs()
-    }
-
-    private fun loadOnlineMusic() {
-        songs.clear()
-        covers.clear()
-
-        for (i in 1..3) {
-            covers.add(null)
-
-            songs.add(
-                MediaItem.Builder()
-                    .setUri(
-                        "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-$i.mp3"
-                    )
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle("Online Song $i")
-                            .setArtist("SoundHelix")
-                            .build()
-                    )
-                    .build()
-            )
-        }
-
-        showSongs()
-    }
-
-    private fun showSongs() {
-        songList.removeAllViews()
-
-        player.setMediaItems(songs)
-
-        if (songs.isEmpty()) {
-            songTitle.text = "No songs found"
-            return
-        }
-
-        player.prepare()
-
-        songs.forEachIndexed { index, item ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), dp(8), dp(8), dp(8))
-                background = background(dark)
-            }
-
-            val image = ImageView(this).apply {
-                setImageURI(covers[index])
-                scaleType = ImageView.ScaleType.CENTER_CROP
-
-                if (drawable == null) {
-                    setImageResource(
-                        android.R.drawable.ic_media_play
-                    )
-                }
-            }
-
-            row.addView(
-                image,
-                LinearLayout.LayoutParams(dp(55), dp(55))
-            )
-
-            val info = vertical().apply {
-                gravity = Gravity.START
-                setPadding(dp(12), 0, 0, 0)
-            }
-
-            val name = label(
-                item.mediaMetadata.title.toString(),
-                15f
-            ).apply {
-                gravity = Gravity.START
-            }
-
-            val artist = label(
-                item.mediaMetadata.artist.toString(),
-                12f,
-                gray
-            ).apply {
-                gravity = Gravity.START
-            }
-
-            info.addView(name)
-            info.addView(artist)
-
-            row.addView(
-                info,
-                LinearLayout.LayoutParams(
-                    0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    1f
-                )
-            )
-
-            row.setOnClickListener {
-                player.seekTo(index, 0)
-                player.play()
-            }
-
-            val params = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(0, dp(4), 0, dp(4))
-            }
-
-            songList.addView(row, params)
-        }
-
-        songTitle.text = "${songs.size} songs available"
-    }
-
-    private fun showEqualizer() {
-        val panel = vertical().apply {
-            setPadding(dp(20), dp(20), dp(20), dp(20))
-            setBackgroundColor(black)
-        }
-
-        panel.addView(label("GROOVE EQUALIZER", 23f, red))
-
-        val dialog = android.app.AlertDialog.Builder(this)
-            .setView(panel)
-            .setNegativeButton("Close", null)
-            .create()
-
-        try {
-            if (equalizer == null) {
-                equalizer = Equalizer(
-                    0,
-                    player.audioSessionId
-                )
-                equalizer?.enabled = true
-            }
-
-            val eq = equalizer ?: return
-            val range = eq.bandLevelRange
-
-            for (band in 0 until eq.numberOfBands.toInt()) {
-                val bandIndex = band.toShort()
-
-                val frequency =
-                    eq.getCenterFreq(bandIndex) / 1000
-
-                panel.addView(
-                    label("$frequency Hz", 14f)
-                )
-
-                val seek = SeekBar(this).apply {
-                    max = (range[1] - range[0]).toInt()
-
-                    progress =
-                        (eq.getBandLevel(bandIndex) -
-                            range[0]).toInt()
-                }
-
-                seek.setOnSeekBarChangeListener(
-                    object : SeekBar.OnSeekBarChangeListener {
-
-                        override fun onProgressChanged(
-                            bar: SeekBar?,
-                            value: Int,
-                            fromUser: Boolean
-                        ) {
-                            if (fromUser) {
-                                eq.setBandLevel(
-                                    bandIndex,
-                                    (value + range[0]).toShort()
-                                )
-                            }
-                        }
-
-                        override fun onStartTrackingTouch(
-                            bar: SeekBar?
-                        ) {}
-
-                        override fun onStopTrackingTouch(
-                            bar: SeekBar?
-                        ) {}
-                    }
-                )
-
-                panel.addView(seek)
-            }
-
-            dialog.show()
-
         } catch (e: Exception) {
             Toast.makeText(
                 this,
-                "Equalizer unavailable on this phone",
+                "Unable to read music storage",
                 Toast.LENGTH_LONG
             ).show()
         }
+
+        displaySongs()
+
+        if (songs.isNotEmpty()) {
+            currentSong = currentSong.coerceIn(0, songs.lastIndex)
+            updateSongInfo()
+        } else {
+            titleText.text = "No songs found"
+            artistText.text = "Add music to your phone"
+        }
     }
 
-    private fun startVisualizer() {
-        if (checkSelfPermission(
-                Manifest.permission.RECORD_AUDIO
-            ) != PackageManager.PERMISSION_GRANTED
+    private fun displaySongs() {
+
+        songList.removeAllViews()
+
+        for (i in songs.indices) {
+            val song = songs[i]
+
+            val row = button(
+                "▶  ${song.title}\n${song.artist}"
+            ) {
+                playSong(i)
+            }
+
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+
+            songList.addView(
+                row,
+                LinearLayout.LayoutParams(-1, dp(68)).apply {
+                    topMargin = dp(5)
+                }
+            )
+        }
+    }
+
+    private fun playSong(index: Int) {
+
+        if (index !in songs.indices) return
+
+        currentSong = index
+
+        val uri = ContentUris.withAppendedId(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            songs[index].id
+        )
+
+        player.setMediaItem(MediaItem.fromUri(uri))
+        player.prepare()
+        player.play()
+
+        updateSongInfo()
+        playButton.text = "❚❚ PAUSE"
+
+        handler.postDelayed({
+            attachVisualizer()
+        }, 800)
+    }
+
+    private fun updateSongInfo() {
+
+        if (currentSong !in songs.indices) return
+
+        val song = songs[currentSong]
+
+        titleText.text = song.title
+        artistText.text = song.artist
+
+        val artUri = ContentUris.withAppendedId(
+            android.net.Uri.parse(
+                "content://media/external/audio/albumart"
+            ),
+            song.albumId
+        )
+
+        try {
+            cover.setImageDrawable(null)
+            cover.setImageURI(artUri)
+
+            if (cover.drawable == null) {
+                cover.setImageResource(
+                    android.R.drawable.ic_media_play
+                )
+            }
+        } catch (e: Exception) {
+            cover.setImageResource(
+                android.R.drawable.ic_media_play
+            )
+        }
+    }
+
+    private fun formatTime(ms: Long): String {
+        val seconds = ms.coerceAtLeast(0) / 1000
+        return "${seconds / 60}:%02d".format(seconds % 60)
+    }
+
+    private fun startProgress() {
+
+        handler.post(object : Runnable {
+            override fun run() {
+
+                val duration = player.duration.coerceAtLeast(0)
+                val position = player.currentPosition
+
+                if (!seeking) {
+                    seek.max = duration
+                        .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+                    seek.progress = position.toInt()
+                }
+
+                timeText.text =
+                    "${formatTime(position)} / ${formatTime(duration)}"
+
+                if (player.isPlaying) {
+                    playButton.text = "❚❚ PAUSE"
+
+                    val session = player.audioSessionId
+
+                    if (session > 0 && session != visualSession) {
+                        attachVisualizer()
+                    }
+                }
+
+                handler.postDelayed(this, 500)
+            }
+        })
+
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED &&
+                    songs.isNotEmpty()
+                ) {
+                    if (player.repeatMode != Player.REPEAT_MODE_ONE) {
+                        val next = if (player.shuffleModeEnabled) {
+                            songs.indices.random()
+                        } else {
+                            (currentSong + 1) % songs.size
+                        }
+
+                        playSong(next)
+                    }
+                }
+            }
+
+            override fun onPlayerError(
+                error: androidx.media3.common.PlaybackException
+            ) {
+                Toast.makeText(
+                    this@MainActivity,
+                    "Unable to play this audio file",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        })
+    }
+
+    private fun attachVisualizer() {
+
+        if (Build.VERSION.SDK_INT >= 23 &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
         ) {
             requestPermissions(
                 arrayOf(Manifest.permission.RECORD_AUDIO),
-                102
+                101
             )
             return
         }
 
+        val session = player.audioSessionId
+
+        if (session <= 0 || session == visualSession) return
+
         try {
             visualizer?.release()
+            equalizer?.release()
 
-            val effect = Visualizer(player.audioSessionId)
+            visualizer = null
+            equalizer = null
 
-            effect.captureSize =
-                Visualizer.getCaptureSizeRange()[1]
+            visualSession = session
 
-            effect.setDataCaptureListener(
-                object : Visualizer.OnDataCaptureListener {
+            equalizer = Equalizer(0, session).apply {
+                enabled = true
+            }
 
-                    override fun onWaveFormDataCapture(
-                        visualizer: Visualizer?,
-                        waveform: ByteArray?,
-                        samplingRate: Int
-                    ) {
-                        if (waveform == null) return
+            visualizer = Visualizer(session).apply {
+                captureSize =
+                    Visualizer.getCaptureSizeRange()[0]
 
-                        runOnUiThread {
-                            if (!player.isPlaying) return@runOnUiThread
+                setDataCaptureListener(
+                    object : Visualizer.OnDataCaptureListener {
 
-                            val count =
-                                visualizerLayout.childCount
-
-                            for (i in 0 until count) {
-                                val index =
-                                    i * waveform.size / count
-
-                                val amplitude =
-                                    abs(waveform[index].toInt())
-
-                                val height =
-                                    5 + amplitude * 55 / 128
-
-                                val bar =
-                                    visualizerLayout.getChildAt(i)
-
-                                bar.layoutParams =
-                                    bar.layoutParams.apply {
-                                        this.height = dp(height)
-                                    }
+                        override fun onWaveFormDataCapture(
+                            visualizer: Visualizer?,
+                            waveform: ByteArray?,
+                            samplingRate: Int
+                        ) {
+                            waveform?.let {
+                                runOnUiThread {
+                                    visualView.wave = it.clone()
+                                    visualView.invalidate()
+                                }
                             }
                         }
-                    }
 
-                    override fun onFftDataCapture(
-                        visualizer: Visualizer?,
-                        fft: ByteArray?,
-                        samplingRate: Int
-                    ) {}
-                },
-                Visualizer.getMaxCaptureRate() / 2,
-                true,
-                false
-            )
+                        override fun onFftDataCapture(
+                            visualizer: Visualizer?,
+                            fft: ByteArray?,
+                            samplingRate: Int
+                        ) {}
+                    },
+                    Visualizer.getMaxCaptureRate() / 2,
+                    true,
+                    false
+                )
 
-            effect.enabled = true
-            visualizer = effect
+                enabled = true
+            }
 
         } catch (e: Exception) {
-            // Some phones do not support audio visualization.
+            visualSession = -1
         }
     }
 
-    private fun stopVisualizer() {
-        visualizer?.release()
-        visualizer = null
+    inner class MusicVisual : View(this@MainActivity) {
 
-        for (i in 0 until visualizerLayout.childCount) {
-            val bar = visualizerLayout.getChildAt(i)
+        var wave = ByteArray(128)
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-            bar.layoutParams =
-                bar.layoutParams.apply {
-                    height = dp(5)
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+
+            paint.color = accent
+            paint.strokeWidth = dp(3).toFloat()
+            paint.style = Paint.Style.STROKE
+
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val middle = h / 2
+
+            if (visualStyle == 2) {
+                canvas.drawCircle(
+                    w / 2,
+                    middle,
+                    h / 3,
+                    paint
+                )
+                return
+            }
+
+            val count = 32
+            val step = w / count
+
+            for (i in 0 until count) {
+
+                val sampleIndex =
+                    i * wave.size / count
+
+                val value =
+                    if (sampleIndex < wave.size)
+                        kotlin.math.abs(
+                            wave[sampleIndex].toInt()
+                        ) / 128f
+                    else 0f
+
+                val amplitude = dp(4) + value * h * 0.45f
+                val x = step * i + step / 2
+
+                if (visualStyle == 0) {
+                    canvas.drawLine(
+                        x,
+                        middle - amplitude,
+                        x,
+                        middle + amplitude,
+                        paint
+                    )
+                } else {
+                    val nextX = x + step
+
+                    canvas.drawLine(
+                        x,
+                        middle - amplitude,
+                        nextX,
+                        middle + amplitude,
+                        paint
+                    )
                 }
+            }
         }
+    }
+
+    private fun showSkins() {
+
+        val names = arrayOf(
+            "Groove Classic — Red",
+            "Midnight — Blue",
+            "Neon — Purple",
+            "Gold Edition",
+            "Ice — White and Blue"
+        )
+
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Choose your Groove skin")
+            .setSingleChoiceItems(names, skin) { dialog, which ->
+
+                skin = which
+
+                getPreferences(MODE_PRIVATE)
+                    .edit()
+                    .putInt("skin", skin)
+                    .apply()
+
+                buildInterface()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showEqualizer() {
+
+        val eq = equalizer
+
+        if (eq == null) {
+            attachVisualizer()
+
+            Toast.makeText(
+                this,
+                "Play a song and allow audio permission first",
+                Toast.LENGTH_SHORT
+            ).show()
+
+            return
+        }
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(12), dp(24), dp(12))
+        }
+
+        val range = eq.bandLevelRange
+
+        for (i in 0 until eq.numberOfBands.toInt()) {
+
+            val band = i.toShort()
+
+            val frequency =
+                eq.getCenterFreq(band) / 1000
+
+            layout.addView(
+                TextView(this).apply {
+                    text = "$frequency Hz"
+                }
+            )
+
+            val slider = SeekBar(this).apply {
+                max = (range[1] - range[0]).toInt()
+                progress =
+                    (eq.getBandLevel(band) - range[0]).toInt()
+            }
+
+            slider.setOnSeekBarChangeListener(
+                object : SeekBar.OnSeekBarChangeListener {
+
+                    override fun onProgressChanged(
+                        s: SeekBar?,
+                        progress: Int,
+                        fromUser: Boolean
+                    ) {
+                        if (fromUser) {
+                            eq.setBandLevel(
+                                band,
+                                (progress + range[0]).toShort()
+                            )
+                        }
+                    }
+
+                    override fun onStartTrackingTouch(s: SeekBar?) {}
+                    override fun onStopTrackingTouch(s: SeekBar?) {}
+                }
+            )
+
+            layout.addView(slider)
+        }
+
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Groove Equalizer")
+            .setView(layout)
+            .setPositiveButton("Done", null)
+            .setNeutralButton("Reset") { _, _ ->
+                for (i in 0 until eq.numberOfBands.toInt()) {
+                    eq.setBandLevel(i.toShort(), 0)
+                }
+            }
+            .show()
     }
 
     override fun onDestroy() {
@@ -803,4 +812,3 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 }
-https://chatgpt.com/s/i_6b2d9c18902481918cee39db8131c4f4
