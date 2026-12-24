@@ -7,6 +7,7 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Button
+import android.content.res.ColorStateList
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.MediaItem
 
@@ -22,7 +23,7 @@ class MainActivity : Activity() {
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(30, 30, 30, 30)
+            setPadding(20, 30, 20, 30)
             setBackgroundColor(Color.BLACK)
         }
 
@@ -40,20 +41,61 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
 
-        val playButton = Button(this).apply {
-            text = "PLAY MUSIC"
-            setOnClickListener {
-                val songUrl = "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"
-                val item = MediaItem.fromUri(songUrl)
-                player?.setMediaItem(item)
-                player?.prepare()
-                player?.play()
+        val songs = listOf(
+            "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
+            "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3",
+            "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3"
+        )
+
+        player?.setMediaItems(
+            songs.map { MediaItem.fromUri(it) }
+        )
+        player?.prepare()
+
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+
+        fun musicButton(label: String): Button {
+            return Button(this).apply {
+                text = label
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                backgroundTintList =
+                    ColorStateList.valueOf(Color.RED)
             }
         }
 
+        val previous = musicButton("PREV")
+        val play = musicButton("PLAY")
+        val next = musicButton("NEXT")
+
+        previous.setOnClickListener {
+            player?.seekToPreviousMediaItem()
+        }
+
+        play.setOnClickListener {
+            if (player?.isPlaying == true) {
+                player?.pause()
+                play.text = "PLAY"
+            } else {
+                player?.play()
+                play.text = "PAUSE"
+            }
+        }
+
+        next.setOnClickListener {
+            player?.seekToNextMediaItem()
+        }
+
+        controls.addView(previous)
+        controls.addView(play)
+        controls.addView(next)
+
         layout.addView(title)
         layout.addView(subtitle)
-        layout.addView(playButton)
+        layout.addView(controls)
 
         setContentView(layout)
     }
