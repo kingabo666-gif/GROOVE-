@@ -803,3 +803,4 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 }
+https://chatgpt.com/s/i_6b2d9c18902481918cee39db8131c4f4
