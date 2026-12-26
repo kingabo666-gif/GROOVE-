@@ -11,8 +11,11 @@ import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ScrollView
 import android.content.res.ColorStateList
+import android.text.Editable
+import android.text.TextWatcher
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -23,6 +26,8 @@ class MainActivity : Activity() {
     private lateinit var songList: LinearLayout
     private lateinit var status: TextView
     private lateinit var playButton: Button
+    private var currentItems: List<MediaItem> = emptyList()
+    private var currentNames: List<String> = emptyList()
 
     private val red = Color.RED
     private val white = Color.WHITE
@@ -63,6 +68,7 @@ class MainActivity : Activity() {
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
+            setPadding(0, 20, 0, 20)
         }
 
         fun musicButton(label: String): Button {
@@ -126,6 +132,32 @@ class MainActivity : Activity() {
             loadOnlineMusic()
         }
 
+        val search = EditText(this).apply {
+            hint = "Search songs"
+            setHintTextColor(Color.LTGRAY)
+            setTextColor(white)
+            backgroundTintList = ColorStateList.valueOf(Color.DKGRAY)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(
+                    text: CharSequence?,
+                    start: Int,
+                    count: Int,
+                    after: Int
+                ) = Unit
+
+                override fun onTextChanged(
+                    text: CharSequence?,
+                    start: Int,
+                    before: Int,
+                    count: Int
+                ) {
+                    filterSongs(text?.toString().orEmpty())
+                }
+
+                override fun afterTextChanged(text: Editable?) = Unit
+            })
+        }
+
         songList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -140,6 +172,7 @@ class MainActivity : Activity() {
         layout.addView(controls)
         layout.addView(deviceButton)
         layout.addView(onlineButton)
+        layout.addView(search)
         layout.addView(scroll)
 
         setContentView(layout)
@@ -270,6 +303,8 @@ class MainActivity : Activity() {
         names: List<String>
     ) {
         songList.removeAllViews()
+        currentItems = items
+        currentNames = names
         player?.setMediaItems(items)
         player?.prepare()
 
@@ -297,6 +332,41 @@ class MainActivity : Activity() {
         }
 
         status.text = "${items.size} songs available"
+    }
+
+    private fun filterSongs(query: String) {
+        if (currentItems.isEmpty()) {
+            return
+        }
+
+        val filtered = currentNames.indices
+            .filter { index ->
+                currentNames[index].contains(query, ignoreCase = true)
+            }
+
+        val items = filtered.map { currentItems[it] }
+        val names = filtered.map { currentNames[it] }
+
+        songList.removeAllViews()
+        if (items.isEmpty()) {
+            status.text = "No matching songs"
+            return
+        }
+
+        names.forEachIndexed { index, name ->
+            val songButton = Button(this).apply {
+                text = name
+                setTextColor(white)
+                backgroundTintList = ColorStateList.valueOf(Color.DKGRAY)
+                setOnClickListener {
+                    val sourceIndex = filtered[index]
+                    player?.seekTo(sourceIndex, 0)
+                    player?.play()
+                }
+            }
+            songList.addView(songButton)
+        }
+        status.text = "${names.size} songs available"
     }
 
     override fun onDestroy() {

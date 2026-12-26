@@ -1,7 +1,7 @@
 gradle/wrapper/gradle-wrapper.properties# GROOVE-
 # Groove Music Player
 
-A black and red Android music player.
+A rebuilt black and red Android music player.
 
 ## Features
 - Offline music playback
@@ -12,3 +12,11 @@ A black and red Android music player.
 
 ## Project
 Groove Android Music Player
+
+## Build
+
+Build the debug APK with Gradle:
+
+```sh
+./gradlew assembleDebug
+```
