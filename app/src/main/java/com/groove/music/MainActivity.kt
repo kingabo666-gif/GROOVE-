@@ -28,17 +28,12 @@ class MainActivity : Activity() {
     private data class Theme(val name: String, val color: Int)
 
     private val themes = listOf(
-        Theme("Ruby", Color.rgb(244, 45, 70)),
-        Theme("Ocean", Color.rgb(50, 160, 255)),
-        Theme("Violet", Color.rgb(173, 105, 255)),
-        Theme("Emerald", Color.rgb(45, 205, 135)),
-        Theme("Amber", Color.rgb(255, 176, 55)),
-        Theme("Rose", Color.rgb(255, 100, 170)),
-        Theme("Cyan", Color.rgb(50, 220, 220)),
-        Theme("Lime", Color.rgb(175, 220, 65)),
-        Theme("Indigo", Color.rgb(100, 115, 255)),
-        Theme("Silver", Color.rgb(205, 215, 230))
-    )
+        Theme("Groove Red", Color.rgb(255, 25, 45)),
+Theme("Groove Gold", Color.rgb(255, 196, 35)),
+Theme("Ocean", Color.rgb(50, 160, 255)),
+Theme("Violet", Color.rgb(173, 105, 255)),
+Theme("Emerald", Color.rgb(45, 205, 135)),
+    
     private val visualNames = listOf(
         "Bars", "Wave", "Rings", "Orbit", "Spectrum",
         "Pulse", "Dots", "Mirror", "Lines", "Burst"
@@ -58,14 +53,19 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         player = ExoPlayer.Builder(this).build()
-
+        
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(20), dp(24), dp(20), dp(16))
-            setBackgroundColor(Color.rgb(10, 10, 13))
+            setBackgroundColor(Color.BLACK)
         }
+val savedSkin = getPreferences(MODE_PRIVATE)
+    .getInt("groove_skin", 0)
 
+accentColor = themes[savedSkin.coerceIn(
+    0, themes.lastIndex
+)].color
         title = TextView(this).apply {
             text = "GROOVE"
             textSize = 38f
@@ -184,7 +184,10 @@ class MainActivity : Activity() {
         layout.addView(controls)
         layout.addView(sectionLabel("PLAYER SKIN"))
         layout.addView(selector(themes.map { it.name }) { index ->
-            accentColor = themes[index].color
+            getPreferences(MODE_PRIVATE)
+    .edit()
+    .putInt("groove_skin", index)
+    .apply()
             title.setTextColor(accentColor)
             accentButtons.forEach {
                 it.backgroundTintList = ColorStateList.valueOf(accentColor)
