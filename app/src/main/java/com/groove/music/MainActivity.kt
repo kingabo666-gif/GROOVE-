@@ -378,7 +378,8 @@ accentColor = themes[savedSkin.coerceIn(
             currentNames[it].contains(query, ignoreCase = true)
         }
         renderSongs(filtered)
-        if (filtered.isNotEmpty()) status.text = "${filtered.size} songs available"
+        if (filtered.isNotEmpty()) status.text = "${filtered.size} songs avail
+    able"
         else if (currentItems.isNotEmpty()) status.text = "No matching songs"
     }
 
