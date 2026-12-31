@@ -19,6 +19,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          cache: gradle
 
       - name: Build APK
         run: ./gradlew assembleDebug
@@ -28,3 +29,4 @@ jobs:
         with:
           name: Groove-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
