@@ -378,7 +378,7 @@ class MainActivity : Activity() {
     private fun requestMusicAccess() {
         val permission = if (Build.VERSION.SDK_INT >= 33) {
             Manifest.permission.READ_MEDIA_AUDIO
-        } else {
+        } elseif (filtered.isNotEmpty()) status.text = "${filtered.size} songs available" {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
         if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
